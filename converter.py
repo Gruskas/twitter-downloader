@@ -217,3 +217,75 @@ def convert_to_gif(
         preset_name=preset_name,
         max_duration=max_duration,
     )
+
+
+def save_video_as_mp4(
+    src_path: Path,
+    dst_path: Path,
+    max_duration: float | None = None,
+) -> Path:
+    """Save a downloaded video as .mp4, optionally trimming to max_duration seconds."""
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    has_duration_limit = max_duration is not None and max_duration > 0
+
+    if not has_duration_limit and src_path.suffix.lower() == ".mp4":
+        shutil.copy2(src_path, dst_path)
+        return dst_path
+
+    ffmpeg = find_ffmpeg()
+    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    duration_args = ["-t", str(max_duration)] if has_duration_limit else []
+
+    if has_duration_limit:
+        copy_cmd = [
+            ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            *duration_args,
+            "-i",
+            str(src_path),
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(dst_path),
+        ]
+        copy_res = subprocess.run(
+            copy_cmd,
+            capture_output=True,
+            text=True,
+            creationflags=creationflags,
+        )
+        if copy_res.returncode == 0:
+            return dst_path
+
+    encode_cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        *duration_args,
+        "-i",
+        str(src_path),
+        "-c:v",
+        "libx264",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        str(dst_path),
+    ]
+    result = subprocess.run(
+        encode_cmd,
+        capture_output=True,
+        text=True,
+        creationflags=creationflags,
+    )
+    if result.returncode != 0:
+        err = (result.stderr or "").strip()
+        raise RuntimeError(f"FFmpeg error while saving MP4: {err or 'unknown error'}")
+
+    return dst_path

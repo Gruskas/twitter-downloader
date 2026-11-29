@@ -128,6 +128,20 @@ def _fetch_via_fxtwitter(tweet_id: str) -> list[MediaItem]:
     return items
 
 
+def _ytdlp_format_score(fmt: dict) -> tuple[bool, bool, bool, int, float]:
+    proto = (fmt.get("protocol") or "").lower()
+    is_direct_http = proto in ("http", "https", "")
+    is_mp4 = fmt.get("ext") == "mp4"
+    has_audio = fmt.get("acodec") not in (None, "none")
+    return (
+        is_direct_http,
+        is_mp4,
+        has_audio,
+        int(fmt.get("height") or 0),
+        float(fmt.get("tbr") or 0),
+    )
+
+
 def _fetch_via_ytdlp(url: str, tweet_id: str) -> list[MediaItem]:
     import yt_dlp
 
@@ -153,7 +167,7 @@ def _fetch_via_ytdlp(url: str, tweet_id: str) -> list[MediaItem]:
             if f.get("url") and (f.get("ext") == "mp4" or f.get("vcodec") not in (None, "none"))
         ]
         if mp4s:
-            mp4s.sort(key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), reverse=True)
+            mp4s.sort(key=_ytdlp_format_score, reverse=True)
             media_url = mp4s[0]["url"]
         else:
             media_url = entry.get("url")

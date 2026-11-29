@@ -1,14 +1,14 @@
-# Twitter / X → GIF Downloader & Compressor
+# Twitter / X → GIF & Video Downloader
 
-A lightweight Windows desktop GUI app (Python + CustomTkinter) for downloading **GIFs, images, and videos** from X / Twitter and saving everything as `.gif`, with optional compression and a standalone local-file compression mode.
+A lightweight Windows desktop GUI app (Python + CustomTkinter) for downloading **GIFs, images, and videos** from X / Twitter — saving videos either as **`.gif`** or as **original `.mp4` video files (with audio)** — with optional GIF compression and a standalone local-file compression mode.
 
 ## Features
 
 - **Bulk X / Twitter Download** — paste one or dozens of post links at once (separated by newlines, spaces, commas, or mixed text); links are automatically extracted and deduplicated.
-- **All Media Saved as `.gif`** — downloads Twitter GIFs, photos, and videos (via FxTwitter API with `yt-dlp` fallback) and converts everything to `.gif`.
-- **Local Files Mode** — compress or convert local `.gif`, `.mp4`, `.mov`, `.webm`, `.png`, `.jpg`, and `.webp` files directly without needing a link.
-- **Compression Presets** — optional compression powered by FFmpeg two-pass palette generation (`Light`, `Medium`, `Strong`) plus a `High Quality` mode.
-- **Optional Video Duration Limit** — cap how many seconds of long videos are converted to GIF.
+- **GIF or MP4 Output for Videos** — choose whether X/Twitter videos are converted to `.gif` or saved directly as `.mp4` video files (preserving original resolution and audio), while Twitter GIFs and photos are saved as `.gif`.
+- **Local Files Mode** — compress or convert local `.gif`, `.mp4`, `.mov`, `.webm`, `.png`, `.jpg`, and `.webp` files directly to `.gif` without needing a link.
+- **Compression Presets** — optional GIF compression powered by FFmpeg two-pass palette generation (`Light`, `Medium`, `Strong`) plus a `High Quality` mode.
+- **Optional Video Duration Limit** — cap how many seconds of long videos are saved (applies to both GIF conversion and MP4 trimming).
 
 ## Requirements
 
@@ -32,7 +32,7 @@ Double-click **`run.bat`** or run:
 .\.venv\Scripts\python.exe app.py
 ```
 
-1. **Download from X / Twitter tab**: paste one or more links, choose an output folder (defaults to `downloads/`), optionally toggle **Compress GIFs**, and click **Download & Save as GIF**.
+1. **Download from X / Twitter tab**: paste one or more links, choose an output folder (defaults to `downloads/`), choose **Save X videos as: `GIF` or `MP4 (video)`**, optionally toggle **Compress GIFs**, and click **Download & Save as GIF** (or **Download Media (MP4 / GIF)**).
 2. **Local Files tab**: click **Add Files...** to load local GIFs, images, or videos, pick a compression preset, and click **Compress & Save as GIF**.
 
 ## Compression Presets
@@ -48,6 +48,6 @@ Double-click **`run.bat`** or run:
 
 - `app.py` — CustomTkinter GUI application
 - `downloader.py` — X / Twitter URL parser and media downloader (FxTwitter API + `yt-dlp` fallback)
-- `converter.py` — Image/video/GIF conversion and compression (`Pillow` + `FFmpeg`)
+- `converter.py` — Image/video/GIF conversion, MP4 trimming/saving, and compression (`Pillow` + `FFmpeg`)
 - `run.bat` — Windows launcher (no console window)
 - `requirements.txt` — Python dependencies

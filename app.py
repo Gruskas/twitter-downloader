@@ -14,6 +14,7 @@ from converter import (
     convert_to_gif,
     detect_local_media_type,
     find_ffmpeg,
+    save_video_as_mp4,
 )
 from downloader import (
     download_media_item,
@@ -33,9 +34,9 @@ class TwitterGifApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("Twitter / X → GIF Downloader & Compressor")
-        self.geometry("690x660")
-        self.minsize(600, 580)
+        self.title("Twitter / X → GIF & Video Downloader & Compressor")
+        self.geometry("690x700")
+        self.minsize(600, 620)
 
         self.default_output_dir = Path(__file__).resolve().parent / "downloads"
         self.default_output_dir.mkdir(parents=True, exist_ok=True)
@@ -54,12 +55,12 @@ class TwitterGifApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
         ctk.CTkLabel(
             header,
-            text="Twitter / X → GIF Downloader & Compressor",
+            text="Twitter / X → GIF & Video Downloader",
             font=ctk.CTkFont(size=21, weight="bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
             header,
-            text="Download GIFs, images, and videos from X/Twitter or compress local files as .gif",
+            text="Download GIFs, images, and videos (GIF or MP4) from X/Twitter or compress local files as .gif",
             font=ctk.CTkFont(size=13),
             text_color="gray70",
         ).pack(anchor="w", pady=(2, 0))
@@ -104,32 +105,51 @@ class TwitterGifApp(ctk.CTk):
             command=self._open_folder,
         ).grid(row=0, column=3, padx=(0, 12), pady=10)
 
-        # Options section (compression + max duration)
+        # Options section (video output + compression + max duration)
         opt_frame = ctk.CTkFrame(self)
         opt_frame.grid(row=3, column=0, sticky="ew", padx=20, pady=6)
         opt_frame.grid_columnconfigure(1, weight=1)
 
+        ctk.CTkLabel(
+            opt_frame,
+            text="Save X videos as:",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, padx=12, pady=(10, 4), sticky="w")
+
+        self.video_format_var = ctk.StringVar(value="GIF")
+        self.video_format_seg = ctk.CTkSegmentedButton(
+            opt_frame,
+            values=["GIF", "MP4 (video)"],
+            variable=self.video_format_var,
+            command=self._on_video_format_change,
+        )
+        self.video_format_seg.grid(row=0, column=1, padx=12, pady=(10, 4), sticky="e")
+
+        self.gif_options_frame = ctk.CTkFrame(opt_frame, fg_color="transparent")
+        self.gif_options_frame.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.gif_options_frame.grid_columnconfigure(1, weight=1)
+
         self.compress_var = ctk.BooleanVar(value=False)
         self.compress_switch = ctk.CTkSwitch(
-            opt_frame,
+            self.gif_options_frame,
             text="Compress GIFs",
             variable=self.compress_var,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._on_compress_toggle,
         )
-        self.compress_switch.grid(row=0, column=0, padx=12, pady=(10, 6), sticky="w")
+        self.compress_switch.grid(row=0, column=0, padx=12, pady=(6, 6), sticky="w")
 
         self.preset_var = ctk.StringVar(value="Medium")
         self.preset_seg = ctk.CTkSegmentedButton(
-            opt_frame,
+            self.gif_options_frame,
             values=["Light", "Medium", "Strong"],
             variable=self.preset_var,
             command=self._update_preset_hint,
         )
-        self.preset_seg.grid(row=0, column=1, padx=12, pady=(10, 6), sticky="e")
+        self.preset_seg.grid(row=0, column=1, padx=12, pady=(6, 6), sticky="e")
 
         self.preset_hint = ctk.CTkLabel(
-            opt_frame,
+            self.gif_options_frame,
             text=f"Mode: {HIGH_QUALITY_PRESET.name} ({HIGH_QUALITY_PRESET.description})",
             font=ctk.CTkFont(size=12),
             text_color="gray70",
@@ -137,7 +157,7 @@ class TwitterGifApp(ctk.CTk):
         self.preset_hint.grid(row=1, column=0, columnspan=2, padx=12, pady=(0, 6), sticky="w")
 
         dur_row = ctk.CTkFrame(opt_frame, fg_color="transparent")
-        dur_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(0, 10))
+        dur_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=(4, 10))
         ctk.CTkLabel(
             dur_row,
             text="Max video duration (sec, 0 = full video):",
@@ -265,12 +285,31 @@ class TwitterGifApp(ctk.CTk):
         except FileNotFoundError as exc:
             self._log(f"WARNING: {exc}")
 
+    def _update_gif_options_visibility(self) -> None:
+        hide_gif_options = (
+            self.tabs.get() == TAB_DOWNLOAD
+            and self.video_format_var.get() == "MP4 (video)"
+        )
+        if hide_gif_options:
+            self.gif_options_frame.grid_remove()
+        else:
+            self.gif_options_frame.grid(row=1, column=0, columnspan=2, sticky="ew")
+
     def _on_tab_change(self) -> None:
-        if self.tabs.get() == TAB_LOCAL and not self.compress_var.get():
+        is_local = self.tabs.get() == TAB_LOCAL
+        self.video_format_seg.configure(state="disabled" if is_local else "normal")
+        self._update_gif_options_visibility()
+        if is_local and not self.compress_var.get():
             self.compress_var.set(True)
             self._on_compress_toggle()
         else:
+            self._update_preset_hint()
             self._refresh_action_button_label()
+
+    def _on_video_format_change(self, _value: str | None = None) -> None:
+        self._update_gif_options_visibility()
+        self._update_preset_hint()
+        self._refresh_action_button_label()
 
     def _refresh_action_button_label(self) -> None:
         if self.is_running:
@@ -281,6 +320,8 @@ class TwitterGifApp(ctk.CTk):
                 if self.compress_var.get()
                 else "Convert & Save as GIF"
             )
+        elif self.video_format_var.get() == "MP4 (video)":
+            label = "Download Media (MP4 / GIF)"
         else:
             label = "Download & Save as GIF"
         self.action_btn.configure(text=label)
@@ -294,13 +335,16 @@ class TwitterGifApp(ctk.CTk):
     def _update_preset_hint(self, _value: str | None = None) -> None:
         if self.compress_var.get():
             preset = COMPRESSION_PRESETS[self.preset_var.get()]
+            gif_text = f"Compression: {preset.name} ({preset.description})"
+        else:
+            gif_text = f"Mode: {HIGH_QUALITY_PRESET.name} ({HIGH_QUALITY_PRESET.description})"
+
+        if self.tabs.get() == TAB_DOWNLOAD and self.video_format_var.get() == "MP4 (video)":
             self.preset_hint.configure(
-                text=f"Compression: {preset.name} ({preset.description})"
+                text=f"Videos → original .mp4 (with audio) · GIFs/images → {gif_text}"
             )
         else:
-            self.preset_hint.configure(
-                text=f"Mode: {HIGH_QUALITY_PRESET.name} ({HIGH_QUALITY_PRESET.description})"
-            )
+            self.preset_hint.configure(text=gif_text)
 
     def _update_link_count(self) -> None:
         urls = extract_tweet_urls(self.url_box.get("1.0", "end"))
@@ -452,19 +496,28 @@ class TwitterGifApp(ctk.CTk):
             self._set_status("No valid X/Twitter post links found.", 0.0)
             return
 
+        save_videos_as_mp4 = self.video_format_var.get() == "MP4 (video)"
         self._set_busy(True)
         self._set_status(f"Starting download for {len(urls)} link(s)...", 0.0)
         threading.Thread(
             target=self._process_urls,
-            args=(urls, out_dir, compress, preset_name, max_dur),
+            args=(
+                urls,
+                out_dir,
+                False if save_videos_as_mp4 else compress,
+                preset_name,
+                max_dur,
+                save_videos_as_mp4,
+            ),
             daemon=True,
         ).start()
 
-    def _unique_gif_path(self, out_dir: Path, base_name: str) -> Path:
-        candidate = out_dir / f"{base_name}.gif"
+    def _unique_output_path(self, out_dir: Path, base_name: str, ext: str = ".gif") -> Path:
+        normalized_ext = ext if ext.startswith(".") else f".{ext}"
+        candidate = out_dir / f"{base_name}{normalized_ext}"
         counter = 1
         while candidate.exists():
-            candidate = out_dir / f"{base_name}_{counter}.gif"
+            candidate = out_dir / f"{base_name}_{counter}{normalized_ext}"
             counter += 1
         return candidate
 
@@ -495,7 +548,7 @@ class TwitterGifApp(ctk.CTk):
                     media_type = detect_local_media_type(src_file)
                     src_size = format_size(src_file)
                     suffix = f"_{preset_name.lower()}" if compress else "_gif"
-                    dst_file = self._unique_gif_path(out_dir, f"{src_file.stem}{suffix}")
+                    dst_file = self._unique_output_path(out_dir, f"{src_file.stem}{suffix}", ".gif")
 
                     convert_to_gif(
                         src_file,
@@ -528,6 +581,7 @@ class TwitterGifApp(ctk.CTk):
         compress: bool,
         preset_name: str,
         max_duration: float | None,
+        save_videos_as_mp4: bool = False,
     ) -> None:
         saved_count = 0
         error_count = 0
@@ -575,23 +629,37 @@ class TwitterGifApp(ctk.CTk):
                             )
                             src_size = format_size(src_file)
 
-                            self._set_status(
-                                f"Converting {kind} {m_idx}/{len(media_items)} to GIF...",
-                                base_progress + step_weight * 0.6,
-                            )
+                            save_as_mp4 = save_videos_as_mp4 and item.media_type == "video"
+                            if save_as_mp4:
+                                self._set_status(
+                                    f"Saving {kind} {m_idx}/{len(media_items)} as MP4...",
+                                    base_progress + step_weight * 0.6,
+                                )
+                                base_name = f"{item.author}_{item.tweet_id}_{item.index}"
+                                dst_file = self._unique_output_path(out_dir, base_name, ".mp4")
+                                save_video_as_mp4(
+                                    src_file,
+                                    dst_file,
+                                    max_duration=max_duration,
+                                )
+                            else:
+                                self._set_status(
+                                    f"Converting {kind} {m_idx}/{len(media_items)} to GIF...",
+                                    base_progress + step_weight * 0.6,
+                                )
 
-                            suffix = f"_{preset_name.lower()}" if compress else ""
-                            base_name = f"{item.author}_{item.tweet_id}_{item.index}{suffix}"
-                            dst_file = self._unique_gif_path(out_dir, base_name)
+                                suffix = f"_{preset_name.lower()}" if compress else ""
+                                base_name = f"{item.author}_{item.tweet_id}_{item.index}{suffix}"
+                                dst_file = self._unique_output_path(out_dir, base_name, ".gif")
 
-                            convert_to_gif(
-                                src_file,
-                                dst_file,
-                                media_type=item.media_type,
-                                compress=compress,
-                                preset_name=preset_name,
-                                max_duration=max_duration,
-                            )
+                                convert_to_gif(
+                                    src_file,
+                                    dst_file,
+                                    media_type=item.media_type,
+                                    compress=compress,
+                                    preset_name=preset_name,
+                                    max_duration=max_duration,
+                                )
 
                             dst_size = format_size(dst_file)
                             saved_count += 1
@@ -602,7 +670,8 @@ class TwitterGifApp(ctk.CTk):
                             error_count += 1
                             self._log(f"  ERROR on item #{m_idx}: {exc}")
 
-            summary = f"Done! Saved GIFs: {saved_count}"
+            noun = "files" if save_videos_as_mp4 else "GIFs"
+            summary = f"Done! Saved {noun}: {saved_count}"
             if error_count:
                 summary += f" (errors: {error_count})"
             self._set_status(summary, 1.0)
