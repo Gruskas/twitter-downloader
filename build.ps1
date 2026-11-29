@@ -74,6 +74,12 @@ function Resolve-Iscc {
 $Python = Resolve-Python
 Write-Host "Using Python: $Python"
 
+$AppVersion = (& $Python -c "import version; print(version.APP_VERSION)").Trim()
+if (-not $AppVersion) {
+    throw "Could not read APP_VERSION from version.py."
+}
+Write-Host "Building version: $AppVersion"
+
 & $Python -m PyInstaller --version *> $null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing build dependencies from requirements-build.txt..."
@@ -148,7 +154,7 @@ if ($Mode -in @("all", "installer")) {
     }
 
     Write-Host "Compiling Inno Setup installer using: $Iscc"
-    & $Iscc (Join-Path $Root "installer.iss")
+    & $Iscc "/DMyAppVersion=$AppVersion" (Join-Path $Root "installer.iss")
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed."
     }

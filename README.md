@@ -75,13 +75,31 @@ You can package the app as a standalone **Portable `.exe`** (single executable) 
    - `-FfmpegPath "C:\path\to\ffmpeg.exe"` — specify a custom `ffmpeg.exe` to bundle.
    - `-SkipFfmpeg` — omit `ffmpeg.exe` from the package for a smaller file (requires FFmpeg installed in system `PATH`).
 
+## Auto-Updates (GitHub Releases)
+
+The app checks `https://api.github.com/repos/Gruskas/twitter-downloader/releases/latest` at startup (and via the **Check updates** button) against `APP_VERSION` in `version.py`:
+
+- **Installed build** downloads `TwitterDownloader-Setup.exe`, runs it silently (`/SILENT`), and restarts the app.
+- **Portable build** downloads `TwitterDownloader-Portable.exe`, swaps the executable after closing, and restarts.
+- **Source run** opens the GitHub Release page in your browser.
+
+To publish a new release automatically via GitHub Actions (`.github/workflows/release.yml`), push a version tag:
+
+```powershell
+git tag v1.0.1
+git push origin v1.0.1
+```
+
 ## Project Structure
 
 - `app.py` — CustomTkinter GUI application
 - `downloader.py` — X / Twitter URL parser and media downloader (FxTwitter API + `yt-dlp` fallback)
 - `converter.py` — Image/video/GIF conversion, MP4 trimming/saving, and compression (`Pillow` + `FFmpeg`)
+- `updater.py` — GitHub Releases update checker, downloader, and self-updater
+- `version.py` — Current `APP_VERSION` and `GITHUB_REPO`
 - `run.bat` — Windows launcher (no console window)
 - `build.ps1` — PowerShell build script for Portable `.exe` and Inno Setup installer
 - `installer.iss` — Inno Setup 6 installer script
+- `.github/workflows/release.yml` — Automated Windows release workflow on `v*` tags
 - `requirements.txt` — Python runtime dependencies
 - `requirements-build.txt` — Runtime + PyInstaller build dependencies

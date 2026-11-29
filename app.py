@@ -4,8 +4,9 @@ import os
 import sys
 import tempfile
 import threading
+import webbrowser
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -23,27 +24,28 @@ from downloader import (
     fetch_tweet_media,
     format_size,
 )
+from updater import (
+    ReleaseInfo,
+    apply_downloaded_update,
+    download_release_asset,
+    fetch_latest_release,
+    get_download_url_for_mode,
+    get_runtime_mode,
+    get_update_download_path,
+    is_installed_dir,
+    is_newer_version,
+)
+from version import APP_VERSION
 
 TAB_DOWNLOAD = "Download from X / Twitter"
 TAB_LOCAL = "Local Files (Compress / Convert)"
-
-
-def _is_installed_dir(exe_dir: Path) -> bool:
-    if (exe_dir / ".installed").is_file():
-        return True
-    exe_str = str(exe_dir).lower()
-    for env_var in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
-        pf = os.environ.get(env_var)
-        if pf and exe_str.startswith(pf.lower()):
-            return True
-    return False
 
 
 def _get_default_output_dir() -> Path:
     """Return a writable default output directory for source, portable, and installed runs."""
     if getattr(sys, "frozen", False):
         exe_dir = Path(sys.executable).resolve().parent
-        if _is_installed_dir(exe_dir):
+        if is_installed_dir(exe_dir):
             return Path.home() / "Downloads" / "TwitterDownloader"
         return exe_dir / "downloads"
     return Path(__file__).resolve().parent / "downloads"
@@ -56,7 +58,7 @@ class TwitterGifApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("Twitter / X → GIF & Video Downloader & Compressor")
+        self.title(f"Twitter / X → GIF & Video Downloader & Compressor  v{APP_VERSION}")
         self.geometry("690x700")
         self.minsize(600, 620)
 
@@ -64,9 +66,12 @@ class TwitterGifApp(ctk.CTk):
         self.default_output_dir.mkdir(parents=True, exist_ok=True)
         self.local_files: list[Path] = []
         self.is_running = False
+        self.is_checking_update = False
+        self.available_release: ReleaseInfo | None = None
 
         self._build_ui()
         self._check_ffmpeg_on_start()
+        self.after(1500, lambda: self._check_for_updates(silent=True))
 
     def _build_ui(self) -> None:
         self.grid_columnconfigure(0, weight=1)
@@ -75,17 +80,42 @@ class TwitterGifApp(ctk.CTk):
         # Header
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
+        header.grid_columnconfigure(0, weight=1)
+
+        title_col = ctk.CTkFrame(header, fg_color="transparent")
+        title_col.grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
-            header,
+            title_col,
             text="Twitter / X → GIF & Video Downloader",
             font=ctk.CTkFont(size=21, weight="bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
-            header,
+            title_col,
             text="Download GIFs, images, and videos (GIF or MP4) from X/Twitter or compress local files as .gif",
             font=ctk.CTkFont(size=13),
             text_color="gray70",
         ).pack(anchor="w", pady=(2, 0))
+
+        update_col = ctk.CTkFrame(header, fg_color="transparent")
+        update_col.grid(row=0, column=1, sticky="ne", padx=(10, 0))
+        self.version_label = ctk.CTkLabel(
+            update_col,
+            text=f"v{APP_VERSION}",
+            font=ctk.CTkFont(size=11),
+            text_color="gray65",
+        )
+        self.version_label.pack(anchor="e")
+        self.update_btn = ctk.CTkButton(
+            update_col,
+            text="Check updates",
+            width=120,
+            height=26,
+            font=ctk.CTkFont(size=12),
+            fg_color="gray30",
+            hover_color="gray22",
+            command=self._on_update_button_click,
+        )
+        self.update_btn.pack(anchor="e", pady=(3, 0))
 
         # Mode tabs (Links vs Local Files)
         self.tabs = ctk.CTkTabview(self, height=185, command=self._on_tab_change)
@@ -306,6 +336,130 @@ class TwitterGifApp(ctk.CTk):
             self._log(f"FFmpeg detected: {ffmpeg_path}")
         except FileNotFoundError as exc:
             self._log(f"WARNING: {exc}")
+
+    def _on_update_button_click(self) -> None:
+        if self.is_running or self.is_checking_update:
+            return
+        if self.available_release is not None:
+            self._prompt_and_install_update(self.available_release)
+        else:
+            self._check_for_updates(silent=False)
+
+    def _check_for_updates(self, silent: bool = False) -> None:
+        if self.is_checking_update:
+            return
+        self.is_checking_update = True
+        if not silent:
+            self.update_btn.configure(state="disabled", text="Checking...")
+            self._set_status("Checking GitHub Releases for updates...")
+
+        def worker() -> None:
+            try:
+                release = fetch_latest_release()
+            except Exception as exc:
+                self.after(0, lambda: self._handle_update_check_error(exc, silent))
+                return
+            self.after(0, lambda: self._handle_update_check_result(release, silent))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _handle_update_check_error(self, exc: Exception, silent: bool) -> None:
+        self.is_checking_update = False
+        self.update_btn.configure(state="normal", text="Check updates")
+        if not silent:
+            self._log(f"Update check failed: {exc}")
+            self._set_status("Could not check for updates.")
+
+    def _handle_update_check_result(self, release: ReleaseInfo | None, silent: bool) -> None:
+        self.is_checking_update = False
+        if release is None:
+            self.update_btn.configure(state="normal", text="Check updates")
+            if not silent:
+                self._log("No GitHub releases published yet.")
+                self._set_status(f"Up to date (v{APP_VERSION}).")
+            return
+
+        if is_newer_version(release.version, APP_VERSION):
+            self.available_release = release
+            self.update_btn.configure(
+                state="normal",
+                text=f"Update → v{release.version}",
+                fg_color="#1f6aa5",
+                hover_color="#144870",
+            )
+            self._log(f"Update available: v{release.version} (current: v{APP_VERSION})")
+            self._set_status(f"New version v{release.version} is available!")
+            if not silent:
+                self._prompt_and_install_update(release)
+        else:
+            self.available_release = None
+            self.update_btn.configure(state="normal", text="Check updates")
+            if not silent:
+                self._log(f"You are on the latest version (v{APP_VERSION}).")
+                self._set_status(f"Up to date (v{APP_VERSION}).")
+
+    def _prompt_and_install_update(self, release: ReleaseInfo) -> None:
+        mode = get_runtime_mode()
+        download_url = get_download_url_for_mode(release, mode)
+
+        if mode == "source" or not download_url:
+            open_browser = messagebox.askyesno(
+                "Update Available",
+                f"Version v{release.version} is available (you have v{APP_VERSION}).\n\n"
+                "Open the GitHub Release page to download it?",
+            )
+            if open_browser:
+                webbrowser.open(release.html_url)
+            return
+
+        mode_label = "installer" if mode == "installed" else "portable executable"
+        confirm = messagebox.askyesno(
+            "Update Available",
+            f"Version v{release.version} is available (current: v{APP_VERSION}).\n\n"
+            f"Download the {mode_label} and restart the app to update?",
+        )
+        if not confirm:
+            return
+
+        self._set_busy(True)
+        self.update_btn.configure(state="disabled", text="Updating...")
+        self._set_status(f"Downloading v{release.version}...", 0.0)
+        self._log(f"\nDownloading update v{release.version} ({mode})...")
+
+        def worker() -> None:
+            try:
+                dst_path = get_update_download_path(mode)
+                download_release_asset(
+                    download_url,
+                    dst_path,
+                    progress_cb=lambda p: self._set_status(
+                        f"Downloading update v{release.version} ({int(p * 100)}%)...",
+                        p,
+                    ),
+                )
+                self.after(0, lambda: self._finish_update_install(dst_path, mode))
+            except Exception as exc:
+                self.after(0, lambda: self._handle_update_download_error(exc, release))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _handle_update_download_error(self, exc: Exception, release: ReleaseInfo) -> None:
+        self._set_busy(False)
+        self.update_btn.configure(state="normal", text=f"Update → v{release.version}")
+        self._log(f"Update download failed: {exc}")
+        self._set_status("Update download failed.")
+        messagebox.showerror("Update Failed", f"Could not download update:\n{exc}")
+
+    def _finish_update_install(self, downloaded_file: Path, mode: str) -> None:
+        try:
+            apply_downloaded_update(downloaded_file, mode)
+            self._log("Applying update and restarting...")
+            self.after(200, self.destroy)
+        except Exception as exc:
+            self._set_busy(False)
+            self.update_btn.configure(state="normal", text="Check updates")
+            self._log(f"Failed to launch updater: {exc}")
+            messagebox.showerror("Update Failed", str(exc))
 
     def _update_gif_options_visibility(self) -> None:
         hide_gif_options = (
