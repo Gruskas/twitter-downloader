@@ -1,0 +1,13 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Downloaded / output media
+downloads/
+pobrane/
+
+# OS
+.DS_Store
+Thumbs.db
