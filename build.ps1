@@ -148,16 +148,35 @@ if (-not $SkipFfmpeg) {
     Write-Host "Skipping FFmpeg bundling (-SkipFfmpeg)."
 }
 
+function Remove-DirSafe([string]$Path) {
+    if (-not (Test-Path $Path)) {
+        return
+    }
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            Remove-Item -Path $Path -Recurse -Force -ErrorAction Stop
+            return
+        } catch {
+            if ($attempt -eq 5) {
+                throw "Could not clean directory '$Path' (file may be locked by antivirus or running app): $($_.Exception.Message)"
+            }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "build") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "dist") | Out-Null
 
 if ($Mode -in @("all", "portable")) {
     Write-Host "`n=== Building Portable (.exe) ==="
+    $PortableWork = Join-Path $Root "build\portable"
+    Remove-DirSafe $PortableWork
     $PortableArgs = @(
         "-m", "PyInstaller",
         "--onefile",
         "--name", "TwitterDownloader-Portable",
-        "--workpath", (Join-Path $Root "build\portable"),
+        "--workpath", $PortableWork,
         "--specpath", (Join-Path $Root "build")
     ) + $CommonPyInstallerArgs + @((Join-Path $Root "app.py"))
 
@@ -170,11 +189,13 @@ if ($Mode -in @("all", "portable")) {
 
 if ($Mode -in @("all", "installer")) {
     Write-Host "`n=== Building Installer App Bundle (--onedir) ==="
+    $OnedirWork = Join-Path $Root "build\onedir"
+    Remove-DirSafe $OnedirWork
     $OnedirArgs = @(
         "-m", "PyInstaller",
         "--onedir",
         "--name", "TwitterDownloader",
-        "--workpath", (Join-Path $Root "build\onedir"),
+        "--workpath", $OnedirWork,
         "--specpath", (Join-Path $Root "build")
     ) + $CommonPyInstallerArgs + @((Join-Path $Root "app.py"))
 
