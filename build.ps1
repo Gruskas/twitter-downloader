@@ -32,24 +32,61 @@ function Resolve-RealFile([string]$Path) {
     return (Resolve-Path $Path).Path
 }
 
+function Test-RealFfmpegBinary([string]$Path) {
+    if (-not $Path -or -not (Test-Path $Path -PathType Leaf)) {
+        return $false
+    }
+    $item = Get-Item $Path -ErrorAction SilentlyContinue
+    # Reject tiny Chocolatey/Scoop shim executables (< 5 MB)
+    return ($null -ne $item -and $item.Length -ge 5MB)
+}
+
 function Resolve-Ffmpeg([string]$ExplicitPath) {
     if ($ExplicitPath) {
         if (-not (Test-Path $ExplicitPath)) {
             throw "Specified FFmpeg path does not exist: $ExplicitPath"
         }
-        return Resolve-RealFile $ExplicitPath
+        $resolved = Resolve-RealFile $ExplicitPath
+        if (-not (Test-RealFfmpegBinary $resolved)) {
+            throw "Specified FFmpeg binary looks like a shim or invalid file (< 5 MB): $resolved"
+        }
+        return $resolved
     }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+
     $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($cmd) {
-        return Resolve-RealFile $cmd.Source
+        $candidates.Add((Resolve-RealFile $cmd.Source))
     }
+
+    # Chocolatey puts a tiny shim in chocolatey\bin; locate the real binary in lib\ffmpeg*
+    $chocoLib = if ($env:ChocolateyInstall) { Join-Path $env:ChocolateyInstall "lib" } else { "C:\ProgramData\chocolatey\lib" }
+    if (Test-Path $chocoLib) {
+        $chocoBins = Get-ChildItem -Path $chocoLib -Filter "ffmpeg.exe" -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object Length -Descending
+        foreach ($bin in $chocoBins) {
+            $candidates.Add($bin.FullName)
+        }
+    }
+
     foreach ($candidate in @(
         "C:\Program Files\ffmpeg\bin\ffmpeg.exe",
         "C:\ffmpeg\bin\ffmpeg.exe"
     )) {
         if (Test-Path $candidate) {
-            return Resolve-RealFile $candidate
+            $candidates.Add((Resolve-RealFile $candidate))
         }
+    }
+
+    foreach ($candidate in $candidates) {
+        if (Test-RealFfmpegBinary $candidate) {
+            return $candidate
+        }
+    }
+
+    if ($candidates.Count -gt 0) {
+        throw "Found only FFmpeg shim/stub (< 5 MB), refusing to bundle broken binary: $($candidates[0]). Pass -FfmpegPath with the real ffmpeg.exe."
     }
     return $null
 }
@@ -101,7 +138,8 @@ $CommonPyInstallerArgs = @(
 if (-not $SkipFfmpeg) {
     $ResolvedFfmpeg = Resolve-Ffmpeg $FfmpegPath
     if ($ResolvedFfmpeg) {
-        Write-Host "Bundling FFmpeg: $ResolvedFfmpeg"
+        $ffmpegMb = [math]::Round(((Get-Item $ResolvedFfmpeg).Length / 1MB), 2)
+        Write-Host "Bundling FFmpeg ($ffmpegMb MB): $ResolvedFfmpeg"
         $CommonPyInstallerArgs += @("--add-binary", "$ResolvedFfmpeg;.")
     } else {
         Write-Warning "FFmpeg not found. Building without bundled ffmpeg.exe (users will need FFmpeg in PATH)."

@@ -1,6 +1,6 @@
-#define MyAppName "Twitter / X GIF & Video Downloader"
+#define MyAppName "Twitter X GIF & Video Downloader"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 #define MyAppPublisher "Gruskas"
 #define MyAppURL "https://github.com/Gruskas/twitter-downloader"
