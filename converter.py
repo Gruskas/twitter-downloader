@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +63,31 @@ COMPRESSION_PRESETS: dict[str, CompressionPreset] = {
 
 
 def find_ffmpeg() -> str:
+    """Locate FFmpeg binary, checking bundled paths first before system PATH."""
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    bundled_candidates: list[Path] = []
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled_candidates.append(Path(meipass) / exe_name)
+
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        bundled_candidates.extend(
+            [
+                exe_dir / exe_name,
+                exe_dir / "_internal" / exe_name,
+                exe_dir / "bin" / exe_name,
+            ]
+        )
+    else:
+        app_dir = Path(__file__).resolve().parent
+        bundled_candidates.extend([app_dir / exe_name, app_dir / "bin" / exe_name])
+
+    for candidate in bundled_candidates:
+        if candidate.is_file():
+            return str(candidate)
+
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg:
         return ffmpeg

@@ -1,0 +1,158 @@
+param(
+    [ValidateSet("all", "portable", "installer")]
+    [string]$Mode = "all",
+    [string]$FfmpegPath = "",
+    [switch]$SkipFfmpeg
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Root
+
+function Resolve-Python {
+    $venvPython = Join-Path $Root ".venv\Scripts\python.exe"
+    if (Test-Path $venvPython) {
+        return $venvPython
+    }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return $cmd.Source
+    }
+    throw "Python executable not found. Create .venv or install Python 3.10+."
+}
+
+function Resolve-RealFile([string]$Path) {
+    $item = Get-Item $Path -ErrorAction Stop
+    if ($item.LinkType -and $item.Target) {
+        $target = @($item.Target)[0]
+        if (Test-Path $target) {
+            return (Resolve-Path $target).Path
+        }
+    }
+    return (Resolve-Path $Path).Path
+}
+
+function Resolve-Ffmpeg([string]$ExplicitPath) {
+    if ($ExplicitPath) {
+        if (-not (Test-Path $ExplicitPath)) {
+            throw "Specified FFmpeg path does not exist: $ExplicitPath"
+        }
+        return Resolve-RealFile $ExplicitPath
+    }
+    $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return Resolve-RealFile $cmd.Source
+    }
+    foreach ($candidate in @(
+        "C:\Program Files\ffmpeg\bin\ffmpeg.exe",
+        "C:\ffmpeg\bin\ffmpeg.exe"
+    )) {
+        if (Test-Path $candidate) {
+            return Resolve-RealFile $candidate
+        }
+    }
+    return $null
+}
+
+function Resolve-Iscc {
+    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return $cmd.Source
+    }
+    foreach ($candidate in @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    )) {
+        if (Test-Path $candidate) {
+            return $candidate
+        }
+    }
+    return $null
+}
+
+$Python = Resolve-Python
+Write-Host "Using Python: $Python"
+
+& $Python -m PyInstaller --version *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Installing build dependencies from requirements-build.txt..."
+    & $Python -m pip install -r (Join-Path $Root "requirements-build.txt")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install PyInstaller."
+    }
+}
+
+$CommonPyInstallerArgs = @(
+    "--noconfirm",
+    "--clean",
+    "--windowed",
+    "--collect-all", "customtkinter",
+    "--collect-all", "yt_dlp",
+    "--hidden-import", "PIL._tkinter_finder"
+)
+
+if (-not $SkipFfmpeg) {
+    $ResolvedFfmpeg = Resolve-Ffmpeg $FfmpegPath
+    if ($ResolvedFfmpeg) {
+        Write-Host "Bundling FFmpeg: $ResolvedFfmpeg"
+        $CommonPyInstallerArgs += @("--add-binary", "$ResolvedFfmpeg;.")
+    } else {
+        Write-Warning "FFmpeg not found. Building without bundled ffmpeg.exe (users will need FFmpeg in PATH)."
+    }
+} else {
+    Write-Host "Skipping FFmpeg bundling (-SkipFfmpeg)."
+}
+
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "build") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "dist") | Out-Null
+
+if ($Mode -in @("all", "portable")) {
+    Write-Host "`n=== Building Portable (.exe) ==="
+    $PortableArgs = @(
+        "-m", "PyInstaller",
+        "--onefile",
+        "--name", "TwitterDownloader-Portable",
+        "--workpath", (Join-Path $Root "build\portable"),
+        "--specpath", (Join-Path $Root "build")
+    ) + $CommonPyInstallerArgs + @((Join-Path $Root "app.py"))
+
+    & $Python @PortableArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Portable build failed."
+    }
+    Write-Host "Portable build created: dist\TwitterDownloader-Portable.exe"
+}
+
+if ($Mode -in @("all", "installer")) {
+    Write-Host "`n=== Building Installer App Bundle (--onedir) ==="
+    $OnedirArgs = @(
+        "-m", "PyInstaller",
+        "--onedir",
+        "--name", "TwitterDownloader",
+        "--workpath", (Join-Path $Root "build\onedir"),
+        "--specpath", (Join-Path $Root "build")
+    ) + $CommonPyInstallerArgs + @((Join-Path $Root "app.py"))
+
+    & $Python @OnedirArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Installer app bundle build failed."
+    }
+
+    $MarkerPath = Join-Path $Root "build\.installed"
+    Set-Content -Path $MarkerPath -Value "installed" -NoNewline
+
+    $Iscc = Resolve-Iscc
+    if (-not $Iscc) {
+        throw "Inno Setup 6 (ISCC.exe) not found. Install it via: winget install JRSoftware.InnoSetup"
+    }
+
+    Write-Host "Compiling Inno Setup installer using: $Iscc"
+    & $Iscc (Join-Path $Root "installer.iss")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Inno Setup compilation failed."
+    }
+    Write-Host "Installer created: dist\TwitterDownloader-Setup.exe"
+}
+
+Write-Host "`nBuild completed successfully."

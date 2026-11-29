@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -27,6 +28,27 @@ TAB_DOWNLOAD = "Download from X / Twitter"
 TAB_LOCAL = "Local Files (Compress / Convert)"
 
 
+def _is_installed_dir(exe_dir: Path) -> bool:
+    if (exe_dir / ".installed").is_file():
+        return True
+    exe_str = str(exe_dir).lower()
+    for env_var in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        pf = os.environ.get(env_var)
+        if pf and exe_str.startswith(pf.lower()):
+            return True
+    return False
+
+
+def _get_default_output_dir() -> Path:
+    """Return a writable default output directory for source, portable, and installed runs."""
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        if _is_installed_dir(exe_dir):
+            return Path.home() / "Downloads" / "TwitterDownloader"
+        return exe_dir / "downloads"
+    return Path(__file__).resolve().parent / "downloads"
+
+
 class TwitterGifApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
@@ -38,7 +60,7 @@ class TwitterGifApp(ctk.CTk):
         self.geometry("690x700")
         self.minsize(600, 620)
 
-        self.default_output_dir = Path(__file__).resolve().parent / "downloads"
+        self.default_output_dir = _get_default_output_dir()
         self.default_output_dir.mkdir(parents=True, exist_ok=True)
         self.local_files: list[Path] = []
         self.is_running = False

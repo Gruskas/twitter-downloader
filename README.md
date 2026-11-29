@@ -44,10 +44,44 @@ Double-click **`run.bat`** or run:
 | **Medium** | 12 | 420 px | 96 | `bayer` |
 | **Strong** | 10 | 320 px | 64 | `bayer` |
 
+## Packaging (Portable & Windows Installer)
+
+You can package the app as a standalone **Portable `.exe`** (single executable) and/or a **Windows Installer (`Setup.exe`)** with FFmpeg bundled inside:
+
+1. **Install build dependencies** (adds PyInstaller):
+
+   ```powershell
+   .\.venv\Scripts\pip.exe install -r requirements-build.txt
+   ```
+
+2. **Install Inno Setup 6** (only needed for the Windows installer):
+
+   ```powershell
+   winget install JRSoftware.InnoSetup
+   ```
+
+3. **Run the build script**:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build.ps1
+   ```
+
+   Build outputs are written to `dist/`:
+   - `dist\TwitterDownloader-Portable.exe` — single-file portable executable (saves outputs to `downloads\` next to the `.exe`).
+   - `dist\TwitterDownloader-Setup.exe` — Windows installer with Start Menu / optional Desktop shortcuts and uninstaller (defaults output folder to `%USERPROFILE%\Downloads\TwitterDownloader`).
+
+   Optional flags for `build.ps1`:
+   - `-Mode portable` or `-Mode installer` — build only one target (`all` by default).
+   - `-FfmpegPath "C:\path\to\ffmpeg.exe"` — specify a custom `ffmpeg.exe` to bundle.
+   - `-SkipFfmpeg` — omit `ffmpeg.exe` from the package for a smaller file (requires FFmpeg installed in system `PATH`).
+
 ## Project Structure
 
 - `app.py` — CustomTkinter GUI application
 - `downloader.py` — X / Twitter URL parser and media downloader (FxTwitter API + `yt-dlp` fallback)
 - `converter.py` — Image/video/GIF conversion, MP4 trimming/saving, and compression (`Pillow` + `FFmpeg`)
 - `run.bat` — Windows launcher (no console window)
-- `requirements.txt` — Python dependencies
+- `build.ps1` — PowerShell build script for Portable `.exe` and Inno Setup installer
+- `installer.iss` — Inno Setup 6 installer script
+- `requirements.txt` — Python runtime dependencies
+- `requirements-build.txt` — Runtime + PyInstaller build dependencies
