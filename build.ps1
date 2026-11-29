@@ -126,6 +126,9 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "build") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "dist") | Out-Null
+
 $CommonPyInstallerArgs = @(
     "--noconfirm",
     "--clean",
@@ -134,6 +137,24 @@ $CommonPyInstallerArgs = @(
     "--collect-all", "yt_dlp",
     "--hidden-import", "PIL._tkinter_finder"
 )
+
+$IconPngPath = Join-Path $Root "icon.png"
+$IconIcoPath = Join-Path $Root "build\icon.ico"
+if (Test-Path $IconPngPath) {
+    Write-Host "Generating Windows icon from icon.png..."
+    & $Python -c "import sys; from PIL import Image; img = Image.open(sys.argv[1]).convert('RGBA'); img.save(sys.argv[2], format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])" $IconPngPath $IconIcoPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to generate icon.ico from icon.png."
+    }
+    $CommonPyInstallerArgs += @(
+        "--icon", $IconIcoPath,
+        "--add-data", "$IconIcoPath;.",
+        "--add-data", "$IconPngPath;."
+    )
+} else {
+    Write-Warning "icon.png not found. Building with default icon."
+    $IconIcoPath = $null
+}
 
 if (-not $SkipFfmpeg) {
     $ResolvedFfmpeg = Resolve-Ffmpeg $FfmpegPath
@@ -164,9 +185,6 @@ function Remove-DirSafe([string]$Path) {
         }
     }
 }
-
-New-Item -ItemType Directory -Force -Path (Join-Path $Root "build") | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $Root "dist") | Out-Null
 
 if ($Mode -in @("all", "portable")) {
     Write-Host "`n=== Building Portable (.exe) ==="
@@ -212,8 +230,14 @@ if ($Mode -in @("all", "installer")) {
         throw "Inno Setup 6 (ISCC.exe) not found. Install it via: winget install JRSoftware.InnoSetup"
     }
 
+    $IsccArgs = @("/DMyAppVersion=$AppVersion")
+    if ($IconIcoPath -and (Test-Path $IconIcoPath)) {
+        $IsccArgs += "/DMyAppIcon=$IconIcoPath"
+    }
+    $IsccArgs += (Join-Path $Root "installer.iss")
+
     Write-Host "Compiling Inno Setup installer using: $Iscc"
-    & $Iscc "/DMyAppVersion=$AppVersion" (Join-Path $Root "installer.iss")
+    & $Iscc @IsccArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compilation failed."
     }

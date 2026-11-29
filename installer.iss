@@ -1,10 +1,15 @@
 #define MyAppName "Twitter X GIF & Video Downloader"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.0.2"
 #endif
 #define MyAppPublisher "Gruskas"
 #define MyAppURL "https://github.com/Gruskas/twitter-downloader"
 #define MyAppExeName "TwitterDownloader.exe"
+#ifndef MyAppIcon
+  #if FileExists("build\icon.ico")
+    #define MyAppIcon "build\icon.ico"
+  #endif
+#endif
 
 [Setup]
 AppId={{8C9E3A41-6E7D-4E2A-9B3C-2F71E48C9D10}
@@ -18,6 +23,10 @@ DefaultDirName={autopf}\TwitterDownloader
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=LICENSE
+#ifdef MyAppIcon
+SetupIconFile={#MyAppIcon}
+#endif
+UninstallDisplayIcon={app}\{#MyAppExeName}
 OutputDir=dist
 OutputBaseFilename=TwitterDownloader-Setup
 Compression=lzma2/fast

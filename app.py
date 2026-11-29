@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
+from PIL import Image, ImageTk
 
 from converter import (
     COMPRESSION_PRESETS,
@@ -51,8 +53,35 @@ def _get_default_output_dir() -> Path:
     return Path(__file__).resolve().parent / "downloads"
 
 
+def _get_resource_path(filename: str) -> Path:
+    """Return the path to a bundled resource file (PyInstaller or source tree)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidate = Path(meipass) / filename
+        if candidate.exists():
+            return candidate
+    if getattr(sys, "frozen", False):
+        candidate = Path(sys.executable).resolve().parent / filename
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parent / filename
+
+
+def _set_windows_app_id() -> None:
+    """Set explicit Windows AppUserModelID so the taskbar displays the app icon."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "Gruskas.TwitterDownloader"
+        )
+    except Exception:
+        pass
+
+
 class TwitterGifApp(ctk.CTk):
     def __init__(self) -> None:
+        _set_windows_app_id()
         super().__init__()
 
         ctk.set_appearance_mode("dark")
@@ -61,6 +90,7 @@ class TwitterGifApp(ctk.CTk):
         self.title(f"Twitter / X → GIF & Video Downloader & Compressor  v{APP_VERSION}")
         self.geometry("690x700")
         self.minsize(600, 620)
+        self._apply_window_icon()
 
         self.default_output_dir = _get_default_output_dir()
         self.default_output_dir.mkdir(parents=True, exist_ok=True)
@@ -72,6 +102,43 @@ class TwitterGifApp(ctk.CTk):
         self._build_ui()
         self._check_ffmpeg_on_start()
         self.after(1500, lambda: self._check_for_updates(silent=True))
+
+    def _apply_window_icon(self) -> None:
+        """Apply icon.ico / icon.png to the main window and child dialogs."""
+        ico_path = _get_resource_path("icon.ico")
+        png_path = _get_resource_path("icon.png")
+
+        if not ico_path.is_file() and png_path.is_file():
+            try:
+                cached_ico = Path(tempfile.gettempdir()) / "twitter_downloader_icon.ico"
+                if (
+                    not cached_ico.is_file()
+                    or cached_ico.stat().st_mtime < png_path.stat().st_mtime
+                ):
+                    with Image.open(png_path) as img:
+                        img.convert("RGBA").save(
+                            cached_ico,
+                            format="ICO",
+                            sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+                        )
+                ico_path = cached_ico
+            except Exception:
+                pass
+
+        if ico_path.is_file():
+            try:
+                self.iconbitmap(str(ico_path))
+            except Exception:
+                pass
+
+        if png_path.is_file():
+            try:
+                with Image.open(png_path) as img:
+                    resized = img.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+                    self._window_icon_photo = ImageTk.PhotoImage(resized)
+                self.iconphoto(True, self._window_icon_photo)
+            except Exception:
+                pass
 
     def _build_ui(self) -> None:
         self.grid_columnconfigure(0, weight=1)
